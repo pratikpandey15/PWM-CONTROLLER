@@ -1,0 +1,6 @@
+{
+  "name": "PWM Controller RTL Studio",
+  "description": "Parameterized Verilog-2001 PWM controller with shadow-register glitch-free updates, cycle-accurate waveform simulator, self-checking verification suite, and full repository documentation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

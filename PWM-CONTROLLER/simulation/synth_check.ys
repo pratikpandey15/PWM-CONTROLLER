@@ -1,0 +1,16 @@
+# Yosys synthesis verification script (generic & optional iCE40 flow)
+# Run from PWM-CONTROLLER/: yosys -s simulation/synth_check.ys
+
+read_verilog rtl/pwm_counter.v
+read_verilog rtl/pwm_config.v
+read_verilog rtl/pwm_comparator.v
+read_verilog rtl/pwm_controller.v
+
+hierarchy -check -top pwm_controller
+proc; opt; fsm; opt; memory; opt
+check -assert
+stat
+
+# Optional: uncomment to map onto Lattice iCE40 LUT4/SB_DFF cells
+# synth_ice40 -top pwm_controller
+# stat -top pwm_controller

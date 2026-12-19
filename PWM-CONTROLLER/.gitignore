@@ -1,0 +1,22 @@
+# Simulation build artifacts
+simulation/build/
+*.vvp
+*.vcd
+*.fst
+*.lxt
+*.lxt2
+*.log
+
+# Synthesis / FPGA outputs
+*.json
+*.asc
+*.bin
+*.bit
+*.rpt
+work/
+obj_dir/
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+*.swp
