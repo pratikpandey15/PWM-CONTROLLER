@@ -1,108 +1,188 @@
-# Advanced Parameterized PWM Controller — RTL Design & Verification
+<h1 align="center">Advanced Parameterized PWM Controller</h1>
 
-A clean, modular, synthesizable **Verilog-2001 (IEEE 1364-2001)** PWM controller with shadow-buffered glitch-free updates, runtime period and duty-cycle reconfiguration, range clamping, a registered output stage, a 16-case self-checking testbench, and an interactive web verification studio.
+<p align="center">
+  <strong>A synthesizable, shadow-buffered PWM generator in Verilog-2001 with glitch-free runtime reconfiguration</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/HDL-Verilog--2001-0077B6?style=for-the-badge" alt="Verilog-2001" />
+  <img src="https://img.shields.io/badge/Simulation-Icarus%20Verilog-00B4D8?style=for-the-badge" alt="Icarus Verilog" />
+  <img src="https://img.shields.io/badge/Waveforms-GTKWave-FF9E00?style=for-the-badge" alt="GTKWave" />
+  <img src="https://img.shields.io/badge/Synthesis-Yosys-7209B7?style=for-the-badge" alt="Yosys" />
+  <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT License" />
+</p>
+
+<p align="center">
+  <a href="#-quick-start">Quick Start</a> •
+  <a href="#-architecture">Architecture</a> •
+  <a href="#-verification">Verification</a> •
+  <a href="#-web-studio">Web Studio</a> •
+  <a href="#-roadmap">Roadmap</a>
+</p>
 
 ---
 
-## 1. Project Objectives
+## 📌 Table of Contents
 
-- Generate accurate, configurable PWM frequency and duty-cycle waveforms with zero off-by-one errors.
-- Support parameterized counter resolution (`COUNTER_WIDTH`) and input clock frequency (`CLK_FREQ_HZ`).
-- Guarantee exact `0%`, `25%`, `50%`, `75%`, and `100%` duty-cycle boundary behavior.
-- Eliminate mid-period glitches and runt pulses using shadow registers committed cleanly at period boundaries.
-- Maintain synthesizable, latch-free, single-clock-domain Verilog-2001 RTL with portable scripts for Icarus Verilog, GTKWave, and Yosys.
+- [Overview](#-overview)
+- [Features](#-features)
+- [Specifications](#-specifications)
+- [Architecture](#-architecture)
+- [Module Descriptions](#-module-descriptions)
+- [Interface](#-interface)
+- [Operating Principle](#-operating-principle)
+- [Math & Timing](#-math--timing)
+- [Repository Structure](#-repository-structure)
+- [Quick Start](#-quick-start)
+- [Verification](#-verification)
+- [Waveform Analysis](#-waveform-analysis)
+- [Synthesis](#-synthesis)
+- [Web Studio](#-web-studio)
+- [Limitations](#-limitations)
+- [Roadmap](#-roadmap)
+- [Tools & Technologies](#-tools--technologies)
+- [License](#-license)
 
-## 2. Features
+---
 
-- Parameterized counter width (`2` to `32` bits, default `16`).
-- Parameterized input clock metadata (`CLK_FREQ_HZ`, default `50_000_000`).
-- Runtime-adjustable period and duty cycle (`period_in`, `duty_in`, `cfg_we`).
-- Glitch-free shadow-to-active register commit on `period_end`.
-- Exact-edge write handling when `cfg_we` coincides with `period_tick == 1`.
-- Back-to-back write coalescing (last write wins before rollover).
-- Built-in input validation and safe clamping (`cfg_error` flag).
-- Synchronous output enable (`enable`) with clean counter reset while disabled.
-- Asynchronous active-low reset (`rst_n`).
-- Registered output flip-flop (`pwm_out`) eliminating combinational comparator carry glitches.
-- Interactive web studio with a cycle-accurate TypeScript mirror of the RTL, multi-channel waveform viewer, equations calculator, file browser, and `.vcd` export.
+## 🔍 Overview
 
-## 3. Technical Specifications (Defaults)
+This project implements a single-channel, edge-aligned PWM controller designed for clean RTL practice: modular blocks, a single clock domain, no latches, and a registered output stage. Period and duty-cycle values can be changed at runtime, and the new values take effect only at a period boundary, so the output never produces a runt pulse mid-frame.
+
+The design is paired with a self-checking 16-case testbench and an interactive web studio that mirrors the RTL cycle by cycle.
+
+---
+
+## ✨ Features
+
+- **Parameterized counter width**: `COUNTER_WIDTH` from 2 to 32 bits (default 16)
+- **Parameterized clock metadata**: `CLK_FREQ_HZ` (default 50 MHz) for frequency calculations
+- **Runtime reconfiguration**: `period_in`, `duty_in`, and `cfg_we` update the PWM on the fly
+- **Glitch-free commit**: shadow registers transfer to active registers only at `period_end`
+- **Exact-edge write handling**: a write coinciding with `period_tick` commits immediately
+- **Write coalescing**: back-to-back writes before rollover use the last value (last write wins)
+- **Input validation**: out-of-range values are clamped safely and flagged through `cfg_error`
+- **Synchronous enable**: disabling the output clears the counter and forces the output low
+- **Asynchronous active-low reset**: `rst_n` drives a safe LOW output even without a clock
+- **Registered output flip-flop**: `pwm_out` is driven from a flip-flop, which removes comparator-carry glitches
+- **Latch-free RTL**: all combinational blocks assign defaults before use
+- **Verilog-2001 compliant**: portable across Icarus Verilog, Yosys, and common FPGA toolchains
+
+---
+
+## 📋 Specifications
 
 | Parameter | Default | Description |
-| --- | --- | --- |
+|---|:---:|---|
 | `COUNTER_WIDTH` | `16` | Counter and configuration register width (bits) |
 | `CLK_FREQ_HZ` | `50_000_000` | Input clock frequency (Hz) |
-| `MIN_PERIOD` | `2` | Minimum allowed PWM period (clock cycles) |
-| `DEFAULT_PERIOD` | `100` | Reset period (`500 kHz` at `50 MHz` clock) |
-| `DEFAULT_DUTY` | `50` | Reset duty count (`50.00%` at default period) |
-| Reset Strategy | Async active-low | `rst_n` drives safe LOW output even without `clk` |
-| Standard | Verilog-2001 | IEEE 1364-2001 synthesizable RTL |
+| `MIN_PERIOD` | `2` | Minimum allowed period (clock cycles) |
+| `DEFAULT_PERIOD` | `100` | Reset period (500 kHz at 50 MHz) |
+| `DEFAULT_DUTY` | `50` | Reset duty count (50% at default period) |
+| Reset strategy | Async, active-low | `rst_n` forces a safe LOW output |
+| HDL standard | Verilog-2001 | IEEE 1364-2001 synthesizable RTL |
 
-## 4. Architecture & Block Diagram
+---
+
+## 🧱 Architecture
 
 ```text
-                       period_in[W-1:0]  duty_in[W-1:0]  cfg_we
-                                 |             |            |
-                                 v             v            v
-                      +----------------------------------------+
-                      |              pwm_config                |
-   rst_n ------------>|  Validate / Clamp -> Shadow Registers  |---> cfg_error
-   enable ----------->|  Boundary Commit  -> Active Registers  |---> cfg_pending
-   clk -------------->|                                        |---> cfg_applied
-                      +----------------------------------------+
-                             |                        |
-                   active_period[W-1:0]     active_duty[W-1:0]
-                             |                        |
-                             v                        |
-                      +--------------+                |
-   clk, rst_n, en --->|  pwm_counter |                |
-                      |  0 .. P - 1  |                |
-                      +--------------+                |
-                        |          |                  |
-                  count_q[W-1:0]  period_end ---------+---> (feedback to pwm_config)
-                        |                             |---> period_tick (output)
-                        v                             v
-                      +----------------------------------------+
-                      |            pwm_comparator              |
-   clk, rst_n, en --->|  pwm_next = en & (count_q < active_duty)
-                      |  Registered Output FF  -> pwm_out      |---> pwm_out (glitch-free)
-                      +----------------------------------------+
+                    period_in[W-1:0]   duty_in[W-1:0]   cfg_we
+                           │                 │             │
+                           ▼                 ▼             ▼
+                 ┌──────────────────────────────────────────────┐
+                 │                 pwm_config                   │
+   rst_n ───────►│  Validate / Clamp ──► Shadow Registers       │──► cfg_error
+   enable ──────►│  Boundary Commit  ──► Active Registers       │──► cfg_pending
+                 │                                              │──► cfg_applied
+                 └──────────────────────────────────────────────┘
+                        │                          │
+               active_period[W-1:0]       active_duty[W-1:0]
+                        │                          │
+                        ▼                          │
+                 ┌──────────────┐                  │
+   clk, rst_n ──►│ pwm_counter  │                  │
+   enable ──────►│  0 … P-1     │                  │
+                 └──────────────┘                  │
+                   │         │                     │
+             count_q[W-1:0] period_end ────────────┤
+                   │         │                     │
+                   │         └──► period_tick      │
+                   ▼                               ▼
+                 ┌──────────────────────────────────────────────┐
+   clk, rst_n ──►│              pwm_comparator                  │
+   enable ──────►│  pwm_next = enable & (count_q < active_duty) │──► pwm_out
+                 │  Registered output flip-flop                 │
+                 └──────────────────────────────────────────────┘
 ```
 
-Full port tables and design rationale are documented in [`PWM-CONTROLLER/docs/architecture.md`](PWM-CONTROLLER/docs/architecture.md).
+The `period_end` strobe feeds back from the counter to the configuration block, which uses it as the commit point for shadow-to-active transfers.
 
-## 5. Working Principle
+Full port tables and design rationale: [`PWM-CONTROLLER/docs/architecture.md`](PWM-CONTROLLER/docs/architecture.md)
 
-1. **Configuration Write (`cfg_we = 1`)**: Incoming `period_in` and `duty_in` are validated combinationally (with upfront defaults to prevent latches). Values below `MIN_PERIOD` clamp to `MIN_PERIOD`; values with `duty_in > validated_period` clamp to `validated_period`. Both raise `cfg_error`. Validated values write into `shadow_period` / `shadow_duty`.
-2. **Period Boundary Commit**: While `enable = 1`, `active_*` updates only when `period_end` (`count_q == active_period - 1`) asserts—eliminating mid-frame glitches. If `enable = 0` or `cfg_we` coincides exactly with `period_end`, the update commits immediately.
-3. **Modulo-P Counting**: `pwm_counter` increments from `0` to `active_period - 1` and rolls over cleanly to `0`.
-4. **Registered Comparison**: `pwm_comparator` registers `enable && (count_q < active_duty)` into `pwm_out` on each rising edge of `clk`.
+---
 
-## 6. Mathematical Equations
+## 🧩 Module Descriptions
+
+| Module | File | Role |
+|---|---|---|
+| `pwm_controller` | `PWM-CONTROLLER/rtl/pwm_controller.v` | Top-level wrapper with simulation-time parameter checks |
+| `pwm_config` | `PWM-CONTROLLER/rtl/pwm_config.v` | Range validation and clamping, shadow/active buffers, commit logic |
+| `pwm_counter` | `PWM-CONTROLLER/rtl/pwm_counter.v` | Modulo-`active_period` up-counter that emits `period_end` |
+| `pwm_comparator` | `PWM-CONTROLLER/rtl/pwm_comparator.v` | Unsigned comparator and registered output flip-flop |
+
+---
+
+## 🔌 Interface
+
+| Signal | Direction | Width | Description |
+|---|---|:---:|---|
+| `clk` | Input | 1 | System clock. All state updates on the rising edge. |
+| `rst_n` | Input | 1 | Asynchronous active-low reset. Forces `pwm_out` low. |
+| `enable` | Input | 1 | Enables PWM generation. While low, the counter resets and the output is low. |
+| `period_in` | Input | `W` | Requested period in clock cycles. |
+| `duty_in` | Input | `W` | Requested high-time in clock cycles. |
+| `cfg_we` | Input | 1 | Write strobe for `period_in` and `duty_in`. |
+| `pwm_out` | Output | 1 | Registered PWM output. |
+| `period_tick` | Output | 1 | Pulses at each period rollover. |
+| `count_out` | Output | `W` | Current counter value. |
+| `cfg_error` | Output | 1 | High when an input was clamped. |
+| `cfg_pending` | Output | 1 | High while a shadow value is waiting for a boundary commit. |
+| `cfg_applied` | Output | 1 | Indicates a shadow value has been committed to the active registers. |
+
+---
+
+## ⚙️ Operating Principle
+
+1. **Configuration write (`cfg_we = 1`)**: `period_in` and `duty_in` are validated combinationally, with defaults assigned first to prevent latches. A period below `MIN_PERIOD` clamps to `MIN_PERIOD`. A duty above the validated period clamps to that period. Either case raises `cfg_error`. The validated values load into `shadow_period` and `shadow_duty`.
+2. **Boundary commit**: while `enable = 1`, the active registers update only when `period_end` (`count_q == active_period - 1`) asserts. This prevents mid-frame glitches. If `enable = 0`, or if `cfg_we` coincides exactly with `period_end`, the update commits immediately.
+3. **Modulo-P counting**: the counter runs from `0` to `active_period - 1` and rolls over to `0`.
+4. **Registered comparison**: on each rising edge of `clk`, `pwm_out` loads `enable && (count_q < active_duty)`.
+
+---
+
+## 📐 Math & Timing
 
 $$f_{\text{PWM}} = \frac{f_{\text{CLK}}}{P}, \qquad T_{\text{PWM}} = \frac{P}{f_{\text{CLK}}}, \qquad \text{Duty (\%)} = \frac{D}{P} \times 100\%$$
 
-- **Duty-cycle resolution**: $\Delta D = \frac{100\%}{P}$ (worst-case rounding error $\pm\frac{50}{P}\%$).
-- **0% duty cycle**: $D = 0 \Rightarrow$ `count_q < 0` is always false (`0` HIGH cycles).
-- **100% duty cycle**: $D = P \Rightarrow$ `count_q < P` is always true (`P` HIGH cycles).
-- **Frequency range**: $f_{\min} = \frac{f_{\text{CLK}}}{2^W - 1}$ to $f_{\max} = \frac{f_{\text{CLK}}}{\text{MIN\_PERIOD}}$.
+| Quantity | Expression | Note |
+|---|---|---|
+| Duty resolution | $\Delta D = \dfrac{100\%}{P}$ | Worst-case rounding error is $\pm\dfrac{50}{P}\%$ |
+| 0% duty | $D = 0$ | `count_q < 0` is never true, so 0 high cycles |
+| 100% duty | $D = P$ | `count_q < P` is always true, so $P$ high cycles |
+| Frequency range | $f_{\min} = \dfrac{f_{\text{CLK}}}{2^W - 1}$ to $f_{\max} = \dfrac{f_{\text{CLK}}}{\text{MIN\_PERIOD}}$ | Limited by counter width and minimum period |
 
-Detailed rollover proofs and rounding tables are in [`PWM-CONTROLLER/docs/timing_analysis.md`](PWM-CONTROLLER/docs/timing_analysis.md).
+**Example:** at `f_CLK = 50 MHz` with `P = 100`, the PWM frequency is `500 kHz`. A duty of `D = 25` gives `25%`.
 
-## 7. Module Descriptions
+Rollover proofs and rounding tables: [`PWM-CONTROLLER/docs/timing_analysis.md`](PWM-CONTROLLER/docs/timing_analysis.md)
 
-| Module | File | Role |
-| --- | --- | --- |
-| `pwm_controller` | `PWM-CONTROLLER/rtl/pwm_controller.v` | Top-level wrapper with simulation-time parameter checks |
-| `pwm_config` | `PWM-CONTROLLER/rtl/pwm_config.v` | Range validation/clamping, shadow/active buffers, commit logic |
-| `pwm_counter` | `PWM-CONTROLLER/rtl/pwm_counter.v` | Modulo-`active_period` up-counter with `period_end` strobe |
-| `pwm_comparator` | `PWM-CONTROLLER/rtl/pwm_comparator.v` | Unsigned comparator and registered output flip-flop |
+---
 
-## 8. Repository Structure
+## 📁 Repository Structure
 
 ```text
 .
-├── README.md                              # Project overview & quickstart
+├── README.md
 ├── PWM-CONTROLLER/
 │   ├── rtl/
 │   │   ├── pwm_controller.v
@@ -110,14 +190,14 @@ Detailed rollover proofs and rounding tables are in [`PWM-CONTROLLER/docs/timing
 │   │   ├── pwm_counter.v
 │   │   └── pwm_comparator.v
 │   ├── testbench/
-│   │   └── pwm_controller_tb.v            # 16-case self-checking TB + VCD dump
+│   │   └── pwm_controller_tb.v          # 16-case self-checking TB + VCD dump
 │   ├── simulation/
-│   │   ├── run_simulation.sh              # Linux/macOS Icarus Verilog script
-│   │   ├── run_simulation.bat             # Windows Icarus Verilog script
-│   │   ├── synth_check.ys                 # Yosys synthesis check script
+│   │   ├── run_simulation.sh            # Linux/macOS (Icarus Verilog)
+│   │   ├── run_simulation.bat           # Windows (Icarus Verilog)
+│   │   ├── synth_check.ys               # Yosys synthesis check
 │   │   └── README.md
 │   ├── waveforms/
-│   │   └── README.md                      # GTKWave signal guide
+│   │   └── README.md                    # GTKWave signal guide
 │   ├── docs/
 │   │   ├── architecture.md
 │   │   ├── timing_analysis.md
@@ -125,12 +205,23 @@ Detailed rollover proofs and rounding tables are in [`PWM-CONTROLLER/docs/timing
 │   ├── .gitignore
 │   ├── LICENSE
 │   └── README.md
-└── src/                                   # Interactive PWM Controller RTL Studio web app
+└── src/                                 # Interactive web studio (React + TypeScript)
 ```
 
-## 9. Simulation Setup & Commands
+---
 
-### Native Verilog (Icarus Verilog + GTKWave)
+## 🚀 Quick Start
+
+### Prerequisites
+
+| Tool | Purpose | Link |
+|---|---|---|
+| Icarus Verilog | Compile and simulate | [iverilog](https://steveicarus.github.io/iverilog/) |
+| GTKWave | View waveforms | [gtkwave](https://gtkwave.sourceforge.net/) |
+| Yosys | Synthesis check (optional) | [yosyshq](https://yosyshq.net/yosys/) |
+| Node.js 18+ | Run the web studio (optional) | [nodejs.org](https://nodejs.org/) |
+
+### Linux / macOS
 
 ```bash
 cd PWM-CONTROLLER
@@ -139,84 +230,134 @@ chmod +x simulation/run_simulation.sh
 gtkwave waveforms/pwm_controller.vcd
 ```
 
-Windows:
+### Windows
+
 ```bat
 cd PWM-CONTROLLER
 simulation\run_simulation.bat
 gtkwave waveforms\pwm_controller.vcd
 ```
 
-### Yosys Synthesis Check
+### Synthesis check
 
 ```bash
 cd PWM-CONTROLLER
 yosys -s simulation/synth_check.ys
 ```
 
-### Interactive Web Studio
+---
+
+## ✅ Verification
+
+The testbench (`pwm_controller_tb.v`) contains 16 self-checking cases and dumps a VCD trace on every run.
+
+| ID | Test case | Expected | Mirror result | Native `iverilog` |
+|---|---|---|:---:|:---:|
+| T01 | Reset behavior | `pwm_out=0`, `count=0`, defaults loaded | ✅ `0/1` | ⏳ Pending |
+| T02 | Disabled output low | `0/8` HIGH, `count=0` | ✅ `0/8` | ⏳ Pending |
+| T03 | Duty 0% | `0/20` HIGH, 0 transitions | ✅ `0/20` | ⏳ Pending |
+| T04 | Duty 25% | `5/20` HIGH, 1 transition | ✅ `5/20` | ⏳ Pending |
+| T05 | Duty 50% | `10/20` HIGH, 1 transition | ✅ `10/20` | ⏳ Pending |
+| T06 | Duty 75% | `15/20` HIGH, 1 transition | ✅ `15/20` | ⏳ Pending |
+| T07 | Duty 100% | `20/20` HIGH, 0 transitions | ✅ `20/20` | ⏳ Pending |
+| T08 | Minimum period (`P=2, D=1`) | `1/2` HIGH | ✅ `1/2` | ⏳ Pending |
+| T09 | Max period and rollover (`P=255`) | `128/255` HIGH, rolls `254 → 0` | ✅ `128/255` | ⏳ Pending |
+| T10 | Mid-period duty shadow | Frame 1: `4/16`, Frame 2: `12/16` | ✅ `12/16` | ⏳ Pending |
+| T11 | Mid-period period change | Frame 1: `8/16`, Frame 2: `2/8` | ✅ `2/8` | ⏳ Pending |
+| T12 | Exact rollover-edge write | Immediate commit, next frame `7/10` | ✅ `7/10` | ⏳ Pending |
+| T13 | Back-to-back updates | Last write (`9/12`) wins | ✅ `9/12` | ⏳ Pending |
+| T14 | Reset during operation | Immediate async clear to `0` | ✅ `0/1` | ⏳ Pending |
+| T15 | Invalid period clamped | `P=0 → 2`, `cfg_error=1` | ✅ `1/2` | ⏳ Pending |
+| T16 | Invalid duty clamped | `D=25 → 10`, `cfg_error=1`, `10/10` | ✅ `10/10` | ⏳ Pending |
+
+> **Status note:** the "Mirror result" column comes from the cycle-accurate TypeScript model in the web studio. The "Native `iverilog`" column will be filled in after running the testbench locally. Full report: [`PWM-CONTROLLER/docs/verification_report.md`](PWM-CONTROLLER/docs/verification_report.md)
+
+---
+
+## 📈 Waveform Analysis
+
+Open `waveforms/pwm_controller.vcd` in GTKWave and add these signals:
+
+| Signal | What to check |
+|---|---|
+| `clk`, `rst_n` | Reset clears `pwm_out` even between clock edges |
+| `enable`, `cfg_we` | Writes take effect only at the boundary (unless they coincide with `period_end`) |
+| `shadow_duty`, `active_duty` | `active_duty` changes only at `period_end` |
+| `active_period` | Changes only at a commit point |
+| `count_out` | Counts `0 → P-1`, then rolls to `0` |
+| `period_tick` | One pulse per period |
+| `cfg_pending`, `cfg_applied`, `cfg_error` | Config handshake and clamp flags |
+| `pwm_out` | High for exactly `active_duty` cycles per frame |
+
+Full GTKWave setup: [`PWM-CONTROLLER/waveforms/README.md`](PWM-CONTROLLER/waveforms/README.md)
+
+---
+
+## 🧪 Synthesis
+
+Synthesis has **not yet been run** in this repository, because Yosys and FPGA vendor tools were not available in the build environment. No LUT count, flip-flop count, Fmax, or timing slack is claimed here.
+
+To generate real utilization numbers:
+
+```bash
+yosys -s PWM-CONTROLLER/simulation/synth_check.ys
+```
+
+Results will be added to this section once the run completes.
+
+---
+
+## 🌐 Web Studio
+
+The interactive studio is a React and TypeScript app built with Vite and Tailwind CSS. It includes:
+
+- A cycle-accurate TypeScript mirror of the RTL
+- A multi-channel waveform viewer for all key signals
+- Mid-period write and invalid-config injection
+- A 16-case mirror testbench runner
+- An equations calculator for frequency, period, and duty
+- A file browser for repository contents
+- `.vcd` export that opens directly in GTKWave
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the app to step clock cycles, inject mid-period writes or invalid configs, inspect waveforms, run the 16-case mirror testbench, browse/download repository files, and export genuine `.vcd` files for GTKWave.
+Then open the local URL printed in the terminal.
 
-## 10. Verification Test Cases & Actual Results
+---
 
-**Honest Tool Status:**
-- **Cycle-Accurate TypeScript RTL Mirror**: Executed — **16/16 PASSED**.
-- **Native `iverilog` / `vvp` / `gtkwave` / `yosys`**: Not installed in the cloud build container; scripts are ready to run locally.
+## ⚠️ Limitations
 
-| ID | Test Case | Expected | Mirror Result | Native `iverilog` |
-| --- | --- | --- | --- | --- |
-| T01 | Reset Behavior | `pwm_out=0`, `count=0`, defaults loaded | PASS (`0/1`) | Pending local run |
-| T02 | Disabled Output Low | `0/8` HIGH, `count=0` | PASS (`0/8`) | Pending local run |
-| T03 | Duty Cycle 0% | `0/20` HIGH, 0 transitions | PASS (`0/20`) | Pending local run |
-| T04 | Duty Cycle 25% | `5/20` HIGH, 1 transition | PASS (`5/20`) | Pending local run |
-| T05 | Duty Cycle 50% | `10/20` HIGH, 1 transition | PASS (`10/20`) | Pending local run |
-| T06 | Duty Cycle 75% | `15/20` HIGH, 1 transition | PASS (`15/20`) | Pending local run |
-| T07 | Duty Cycle 100% | `20/20` HIGH, 0 transitions | PASS (`20/20`) | Pending local run |
-| T08 | Minimum Period (`P=2, D=1`) | `1/2` HIGH | PASS (`1/2`) | Pending local run |
-| T09 | Max Period & Rollover (`P=255`) | `128/255` HIGH, rolls `254 -> 0` | PASS (`128/255`) | Pending local run |
-| T10 | Mid-Period Duty Shadow | Frame 1: `4/16`, Frame 2: `12/16` | PASS (`12/16`) | Pending local run |
-| T11 | Mid-Period Period Change | Frame 1: `8/16`, Frame 2: `2/8` | PASS (`2/8`) | Pending local run |
-| T12 | Exact Rollover-Edge Write | Immediate commit, next frame `7/10` | PASS (`7/10`) | Pending local run |
-| T13 | Back-to-Back Updates | Last write (`9/12`) wins | PASS (`9/12`) | Pending local run |
-| T14 | Reset During Operation | Immediate async clear to `0` | PASS (`0/1`) | Pending local run |
-| T15 | Invalid Period Clamped | `P=0 -> 2`, `cfg_error=1` | PASS (`1/2`) | Pending local run |
-| T16 | Invalid Duty Clamped | `D=25 -> 10`, `cfg_error=1`, `10/10` | PASS (`10/10`) | Pending local run |
+- Single-channel, edge-aligned PWM only. No center-aligned mode.
+- No complementary outputs or dead-time insertion yet.
+- No bus interface (AXI4-Lite, APB, or Wishbone).
+- Native Icarus Verilog simulation, Yosys synthesis, and FPGA board testing have not yet been run locally.
 
-See [`PWM-CONTROLLER/docs/verification_report.md`](PWM-CONTROLLER/docs/verification_report.md).
+---
 
-## 11. Waveforms
+## 🗺️ Roadmap
 
-Use the **Workbench** tab to inspect `clk`, `rst_n`, `enable`, `cfg_we`, `shadow_duty`, `active_period`, `active_duty`, `count_out`, `period_tick`, `cfg_pending`, `cfg_applied`, `cfg_error`, and `pwm_out`, or click **Export VCD** to open the trace directly in GTKWave. See [`PWM-CONTROLLER/waveforms/README.md`](PWM-CONTROLLER/waveforms/README.md) for the recommended GTKWave setup.
+- [ ] Run and record native `iverilog` results for all 16 test cases
+- [ ] Run Yosys synthesis and publish utilization and timing numbers
+- [ ] Center-aligned (up/down) counting mode
+- [ ] Complementary output pair with programmable dead-time for H-bridge and motor drivers
+- [ ] AXI4-Lite or APB slave register interface
+- [ ] Multi-channel shared-timebase parameterization
+- [ ] FPGA board bring-up with a demo on board LEDs or a motor driver
 
-## 12. Synthesis Results
+---
 
-Not yet executed on this machine because Yosys / FPGA vendor tools are not installed in the container. No LUT, flip-flop, Fmax, or timing slack figures are claimed. Run `yosys -s PWM-CONTROLLER/simulation/synth_check.ys` locally to generate real utilization numbers.
+## 🛠️ Tools & Technologies
 
-## 13. Limitations
+- **HDL**: Verilog-2001 (IEEE 1364-2001)
+- **Simulation and waveforms**: Icarus Verilog, GTKWave
+- **Synthesis**: Yosys
+- **Web studio**: React 19, TypeScript, Vite, Tailwind CSS
 
-- Single-channel edge-aligned PWM only (no complementary dead-time outputs or center-aligned mode yet).
-- No bus peripheral wrapper (AXI4-Lite, APB, or Wishbone).
-- Native Icarus Verilog simulation, Yosys synthesis, and FPGA board testing have not yet been executed locally.
+---
 
-## 14. Future Improvements
+## 📜 License
 
-- Optional center-aligned (up/down) counting mode.
-- Complementary output pair with programmable dead-time insertion for motor/H-bridge control.
-- Optional AXI4-Lite or APB slave register interface.
-- Multi-channel shared-timebase parameterization.
-
-## 15. Tools & Technologies
-
-- **Hardware Description**: Verilog-2001 (IEEE 1364-2001)
-- **Simulation & Waveforms (local scripts)**: Icarus Verilog (`iverilog` / `vvp`), GTKWave
-- **Synthesis (local script)**: Yosys
-- **Interactive Web Studio**: React 19, TypeScript, Vite, Tailwind CSS
-
-## 16. License
-
-MIT License — see [`PWM-CONTROLLER/LICENSE`](PWM-CONTROLLER/LICENSE).
+This project is licensed under the MIT License. See [`PWM-CONTROLLER/LICENSE`](PWM-CONTROLLER/LICENSE) for details.
